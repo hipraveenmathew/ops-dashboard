@@ -14,6 +14,11 @@
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
 
+  // Themes (TODO-231). Colours live in style.css only; this just flips data-theme on
+  // <html>. Dark is the default and the OS colour-scheme setting is ignored (AC-4).
+  var THEME_STORAGE_KEY = 'ops-dashboard-theme';
+  var DEFAULT_THEME = 'dark';
+
   // ---------- API client ----------
 
   function createApi(fetchImpl) {
@@ -102,10 +107,33 @@
     return Math.round((parseIso(iso) - parseIso(today)) / 86400000);
   }
 
+  /** A stored theme value as a theme: "light" or "dark", anything else is the default. */
+  function resolveTheme(value) {
+    return value === 'light' || value === 'dark' ? value : DEFAULT_THEME;
+  }
+
   // ---------- App ----------
 
   function initApp(document, fetchImpl) {
     var api = createApi(fetchImpl);
+
+    // Reading window.localStorage can itself throw when storage is blocked, so every
+    // access is guarded. Without storage the theme still switches for the session.
+    function readStoredTheme() {
+      try {
+        return document.defaultView.localStorage.getItem(THEME_STORAGE_KEY);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function storeTheme(theme) {
+      try {
+        document.defaultView.localStorage.setItem(THEME_STORAGE_KEY, theme);
+      } catch (e) {
+        // Not persisted; the choice still applies until the page is reloaded.
+      }
+    }
 
     var els = {
       status: document.getElementById('status-line'),
@@ -122,7 +150,8 @@
       chartOnTime: document.getElementById('chart-on-time'),
       chartTickets: document.getElementById('chart-tickets'),
       lateBody: document.getElementById('late-body'),
-      vendors: document.getElementById('vendors-list')
+      vendors: document.getElementById('vendors-list'),
+      themeToggle: document.getElementById('theme-toggle')
     };
 
     var state = {
@@ -136,8 +165,33 @@
       tickets: [],
       vendors: [],
       error: null,
-      vendorsError: null
+      vendorsError: null,
+      theme: DEFAULT_THEME
     };
+
+    /**
+     * Apply a theme; the button names the theme a click will switch to. The button is
+     * optional (e.g. a stale cached index.html): the theme and the data still load.
+     */
+    function applyTheme(theme) {
+      state.theme = theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      if (!els.themeToggle) {
+        return;
+      }
+      var other = theme === 'dark' ? 'light' : 'dark';
+      els.themeToggle.textContent = other === 'light' ? 'Light theme' : 'Dark theme';
+      els.themeToggle.setAttribute('aria-label', 'Switch to ' + other + ' theme');
+    }
+
+    function toggleTheme() {
+      var next = state.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      storeTheme(next);
+    }
+
+    // Before any network call, so the theme never waits on the API.
+    applyTheme(resolveTheme(readStoredTheme()));
 
     function svgEl(name, attrs, text) {
       var el = document.createElementNS(SVG_NS, name);
@@ -345,6 +399,20 @@
       });
     });
 
+    if (els.themeToggle) {
+      els.themeToggle.addEventListener('click', toggleTheme);
+    }
+
+    // Keep every open dashboard (wall screen, second monitors) on the same theme: the
+    // storage event fires in the other windows when one of them saves a new choice.
+    if (document.defaultView) {
+      document.defaultView.addEventListener('storage', function (event) {
+        if (event.key === THEME_STORAGE_KEY) {
+          applyTheme(resolveTheme(event.newValue));
+        }
+      });
+    }
+
     var ready = api.health().then(function (health) {
       state.today = health.today;
       var range = applyPreset(DEFAULT_PRESET_DAYS, state.today);
@@ -359,6 +427,7 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
+      toggleTheme: toggleTheme,
       api: api
     };
   }
@@ -372,7 +441,8 @@
     formatMoney: formatMoney,
     barWidths: barWidths,
     applyPreset: applyPreset,
-    daysUntil: daysUntil
+    daysUntil: daysUntil,
+    resolveTheme: resolveTheme
   };
 
   if (typeof module !== 'undefined') {

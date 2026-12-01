@@ -36,8 +36,11 @@ const REGISTERED_IDS = [
   'chart-tickets',
   'late-table',
   'late-body',
-  'vendors-list'
+  'vendors-list',
+  'theme-toggle'
 ];
+
+const THEME_STORAGE_KEY = 'ops-dashboard-theme';
 
 const TODAY = '2026-09-21';
 
@@ -157,14 +160,25 @@ function createFakeApi(overrides) {
 /**
  * Load the page and start the app against a fake API. `overrides` replaces any of the
  * fixtures by name (health, kpis, onTime, late, ticketsByCategory, vendors, failing).
+ * `storedTheme` seeds localStorage with a theme before the app starts.
  * Returns { app, api, document, module } once the initial load has finished.
+ *
+ * jsdom keeps localStorage and the <html> attributes between tests in a file, so both
+ * are reset here to give every test a fresh page.
  */
 async function loadApp(overrides) {
+  const { storedTheme, ...fixtureOverrides } = overrides || {};
+
   const html = readIndexHtml();
   const bodyMatch = html.match(/<body>([\s\S]*)<\/body>/);
   document.body.innerHTML = bodyMatch[1].replace(/<script[^>]*><\/script>/g, '');
+  document.documentElement.removeAttribute('data-theme');
+  localStorage.clear();
+  if (storedTheme !== undefined) {
+    localStorage.setItem(THEME_STORAGE_KEY, storedTheme);
+  }
 
-  const api = createFakeApi(overrides);
+  const api = createFakeApi(fixtureOverrides);
   global.fetch = api.fetchImpl;
 
   jest.resetModules();
@@ -181,6 +195,7 @@ function requireApp() {
 
 module.exports = {
   REGISTERED_IDS,
+  THEME_STORAGE_KEY,
   FIXTURES,
   TODAY,
   loadApp,
